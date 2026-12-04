@@ -253,6 +253,9 @@ function loop(ts) {
     }
   }
   draw();
+  // endGame() puede haberse llamado durante este frame (vía lockPiece -> spawn);
+  // no reprogramar el bucle o el juego seguiría generando piezas.
+  if (gameOver) return;
   animId = requestAnimationFrame(loop);
 }
 
