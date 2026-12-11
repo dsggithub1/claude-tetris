@@ -287,6 +287,7 @@ function init() {
 }
 
 document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'SELECT') return; // no mover piezas desde el selector de skin
   if (e.code === 'KeyP') { togglePause(); return; }
   if (paused || gameOver) return;
   switch (e.code) {
@@ -381,7 +382,7 @@ const SKINS = {
     },
   },
   pastel: {
-    colors: [null, '#a8e6f0', '#fff3b0', '#d7b8f3', '#b9f0c4', '#ffb3ba', '#b5d0ff', '#ffd6a5', '#cfd8dc'],
+    colors: [null, '#8fd3e0', '#f6d860', '#c49be8', '#8fdc9f', '#f598a0', '#8fb4f5', '#f5b878', '#a9b8c0'],
     boardBg: null,
     grid: null,
     drawBlock(c, px, py, size, color, alpha) {
@@ -389,6 +390,9 @@ const SKINS = {
       c.fillStyle = color;
       roundedPath(c, px + 1.5, py + 1.5, size - 3, size - 3, 7);
       c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.18)';
+      c.lineWidth = 1;
+      c.stroke();
       c.fillStyle = 'rgba(255,255,255,0.45)';
       roundedPath(c, px + 5, py + 4, size - 10, 4, 2);
       c.fill();
@@ -396,7 +400,7 @@ const SKINS = {
     },
   },
   pixel: {
-    colors: [null, '#29adff', '#ffec27', '#7e2553', '#00e436', '#ff004d', '#1d2b53', '#ffa300', '#83769c'],
+    colors: [null, '#29adff', '#ffec27', '#c2379b', '#00e436', '#ff004d', '#4a6bd8', '#ffa300', '#83769c'],
     boardBg: null,
     grid: null,
     drawBlock(c, px, py, size, color, alpha) {
@@ -437,7 +441,6 @@ const skinSelect = document.getElementById('skin-select');
 function applySkin(name) {
   if (!SKINS[name]) name = 'retro';
   activeSkin = SKINS[name];
-  document.documentElement.dataset.skin = name;
   skinSelect.value = name;
   if (current) { draw(); drawNext(); }
 }
