@@ -105,6 +105,7 @@ function clearLines() {
       r++;
     }
   }
+  trackCombo(cleared);
   if (cleared) {
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
@@ -240,6 +241,7 @@ function endGame() {
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
   overlay.classList.remove('hidden');
+  showGameOverRecords();
 }
 
 function togglePause() {
@@ -282,6 +284,7 @@ function init() {
   level = 1;
   paused = false;
   gameOver = false;
+  resetRecordsRound();
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
@@ -294,6 +297,8 @@ function init() {
 }
 
 document.addEventListener('keydown', e => {
+  if (e.target instanceof HTMLInputElement) return; // escribir el nombre no mueve piezas
+  if (!current) return; // aún no se ha pulsado "Jugar"
   if (e.code === 'KeyP') { togglePause(); return; }
   if (paused || gameOver) return;
   switch (e.code) {
@@ -342,6 +347,174 @@ themeBtn.addEventListener('click', () => {
 let savedTheme = 'dark';
 try { savedTheme = localStorage.getItem('theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
 
+// ---- Records ----
+const RECORDS_KEY = 'tetrisRecords';
+const MAX_RECORDS = 5;
+const MAX_NAME = 12;
+const goRecords = document.getElementById('go-records');
+const goNewRecord = document.getElementById('go-new-record');
+const nameForm = document.getElementById('name-form');
+const nameInput = document.getElementById('name-input');
+const goTable = document.getElementById('go-table');
+const goStats = document.getElementById('go-stats');
+const startScreen = document.getElementById('start-screen');
+const startTable = document.getElementById('start-table');
+const startStats = document.getElementById('start-stats');
 
-init();
+let combo = 0, maxCombo = 0, pendingScore = null;
+
+function loadRecords() {
+  const rec = { top: [], bestCombo: 0, maxLines: 0 };
+  try {
+    const data = JSON.parse(localStorage.getItem(RECORDS_KEY));
+    if (data && typeof data === 'object') {
+      if (Array.isArray(data.top)) {
+        rec.top = data.top
+          .filter(e => e && Number.isFinite(e.score))
+          .map(e => ({
+            name: String(e.name ?? '').slice(0, MAX_NAME) || 'Anónimo',
+            score: e.score,
+            lines: Number.isFinite(e.lines) ? e.lines : 0,
+            combo: Number.isFinite(e.combo) ? e.combo : 0,
+            date: typeof e.date === 'string' ? e.date : '',
+          }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, MAX_RECORDS);
+      }
+      if (Number.isFinite(data.bestCombo)) rec.bestCombo = data.bestCombo;
+      if (Number.isFinite(data.maxLines)) rec.maxLines = data.maxLines;
+    }
+  } catch (e) {}
+  return rec;
+}
+
+function saveRecords(rec) {
+  try { localStorage.setItem(RECORDS_KEY, JSON.stringify(rec)); } catch (e) {}
+}
+
+function trackCombo(cleared) {
+  combo = cleared ? combo + 1 : 0;
+  if (combo > maxCombo) maxCombo = combo;
+}
+
+function resetRecordsRound() {
+  commitPending(); // reiniciar sin pulsar "Guardar" no pierde el record
+  combo = 0;
+  maxCombo = 0;
+  pendingScore = null;
+  goRecords.classList.add('hidden');
+  nameForm.classList.add('hidden');
+  goNewRecord.classList.add('hidden');
+}
+
+function qualifies(rec, s) {
+  return s > 0 && (rec.top.length < MAX_RECORDS || s > rec.top[rec.top.length - 1].score);
+}
+
+function renderTable(container, rec, highlight) {
+  container.textContent = '';
+  if (!rec.top.length) {
+    const p = document.createElement('p');
+    p.className = 'records-empty';
+    p.textContent = 'Aún no hay records';
+    container.appendChild(p);
+    return;
+  }
+  const table = document.createElement('table');
+  table.className = 'records-table';
+  const head = table.createTHead().insertRow();
+  ['#', 'Nombre', 'Puntos', 'Líneas'].forEach(t => {
+    const th = document.createElement('th');
+    th.textContent = t;
+    head.appendChild(th);
+  });
+  const body = table.createTBody();
+  rec.top.forEach((e, i) => {
+    const tr = body.insertRow();
+    if (i === highlight) tr.className = 'record-new';
+    [i + 1, e.name, e.score.toLocaleString(), e.lines].forEach(v => {
+      tr.insertCell().textContent = v;
+    });
+  });
+  container.appendChild(table);
+}
+
+function statsText(rec) {
+  return `Mejor combo: ${rec.bestCombo} · Líneas máximas: ${rec.maxLines}`;
+}
+
+function renderStartScreen() {
+  const rec = loadRecords();
+  renderTable(startTable, rec, -1);
+  startStats.textContent = statsText(rec);
+}
+
+function showGameOverRecords() {
+  const rec = loadRecords();
+  // mejor combo y líneas máximas se actualizan siempre, entre en el top o no
+  rec.bestCombo = Math.max(rec.bestCombo, maxCombo);
+  rec.maxLines = Math.max(rec.maxLines, lines);
+  saveRecords(rec);
+  goRecords.classList.remove('hidden');
+  renderTable(goTable, rec, -1);
+  goStats.textContent = statsText(rec);
+  if (qualifies(rec, score)) {
+    pendingScore = { score, lines, combo: maxCombo };
+    goNewRecord.classList.remove('hidden');
+    nameForm.classList.remove('hidden');
+    nameInput.value = '';
+    setTimeout(() => { if (pendingScore) nameInput.focus(); }, 400); // evita capturar teclas mantenidas
+  }
+}
+
+// Guarda la puntuación pendiente con el nombre escrito (o "Anónimo"); devuelve el índice en el top
+function commitPending() {
+  if (!pendingScore) return -1;
+  const rec = loadRecords();
+  const entry = {
+    name: nameInput.value.trim().slice(0, MAX_NAME) || 'Anónimo',
+    score: pendingScore.score,
+    lines: pendingScore.lines,
+    combo: pendingScore.combo,
+    date: new Date().toISOString(),
+  };
+  // empate: el nuevo queda detrás de los existentes con la misma puntuación
+  let idx = rec.top.findIndex(r => r.score < entry.score);
+  if (idx === -1) idx = rec.top.length;
+  rec.top.splice(idx, 0, entry);
+  rec.top = rec.top.slice(0, MAX_RECORDS);
+  saveRecords(rec);
+  pendingScore = null;
+  nameForm.classList.add('hidden');
+  goNewRecord.classList.add('hidden');
+  renderTable(goTable, rec, idx < MAX_RECORDS ? idx : -1);
+  return idx;
+}
+
+nameForm.addEventListener('submit', e => {
+  e.preventDefault();
+  if (commitPending() !== -1) restartBtn.focus();
+});
+
+function resetRecords() {
+  if (!confirm('¿Seguro que quieres borrar todos los records?')) return;
+  try { localStorage.removeItem(RECORDS_KEY); } catch (e) {}
+  pendingScore = null;
+  nameForm.classList.add('hidden');
+  goNewRecord.classList.add('hidden');
+  const rec = loadRecords();
+  renderTable(goTable, rec, -1);
+  goStats.textContent = statsText(rec);
+  renderStartScreen();
+}
+
+document.getElementById('go-reset-btn').addEventListener('click', resetRecords);
+document.getElementById('start-reset-btn').addEventListener('click', resetRecords);
+document.getElementById('start-btn').addEventListener('click', e => {
+  e.currentTarget.blur();
+  startScreen.classList.add('hidden');
+  init();
+});
+
+renderStartScreen();
 applyTheme(savedTheme);
